@@ -6,7 +6,8 @@ import KeyboardInput from './input/keyboard.js';
 import Performer from './music/performer.js';
 import { mountKeys } from './ui/keys.js';
 import Clock, { MIN_BPM, MAX_BPM, DEFAULT_BPM } from './core/clock.js';
-import Drums, { mountDrumGrid } from './music/sequencer.js';
+import Sequencer from './music/sequencer.js';
+import { mountDrumGrid } from './ui/drum-grid.js';
 import Arpeggiator, { ARP_MODES } from './music/arp.js';
 import Recorder from './music/recorder.js';
 import Practice from './music/practice.js';
@@ -37,7 +38,7 @@ const download = (blob, name) => {
 
 const piano = new Piano(engine);
 const clock = new Clock(engine);
-const drums = new Drums(engine, clock);
+const drums = new Sequencer(engine, clock);
 const arp = new Arpeggiator(piano, engine, clock);
 // a new take snaps to bars when the grid is audible
 const recorder = new Recorder(piano, engine, clock, () => clock.click || drums.enabled);
