@@ -1,9 +1,13 @@
+const DAMP_TIME = 0.1; // fade-out on release, seconds
+
 const hasModifier = e => e.metaKey || e.ctrlKey || e.altKey;
 
 class Keyboard {
   #chars = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'w', 'e', 't', 'y', 'u'];
   #keys = {};
-  #notes = {};
+  #buffers = {};
+  #voices = {};
+  #ctx = new AudioContext({ latencyHint: 'interactive' });
   #isSustained = false;
   #isPedalKeyDown = false;
   #keyboardHeld = new Set();
@@ -15,6 +19,7 @@ class Keyboard {
   constructor(instrument) {
     this.#instrument = instrument;
     this.assignSamplesToNotes();
+    this.addUnlockHandlers();
     this.addSustainHandlers();
     this.addKeyboardHandlers();
     this.addPointerHandlers();
@@ -22,17 +27,29 @@ class Keyboard {
   }
 
   assignSamplesToNotes() {
-    this.#chars.forEach(char => {
-      this.#notes[char] = new Audio(
-        `./src/${this.#instrument}Samples/key_${char}.mp3`
-      );
+    this.#chars.forEach(async char => {
       this.#keys[char] = document.querySelector(`.key[data-key="${char}"]`);
+      try {
+        const url = `./src/${this.#instrument}Samples/key_${char}.mp3`;
+        const data = await (await fetch(url)).arrayBuffer();
+        this.#buffers[char] = await this.#ctx.decodeAudioData(data);
+      } catch (err) {
+        console.error(`failed to load sample for '${char}'`, err);
+      }
     });
   }
 
   //////////////////
   // HANDLERS
   //////////////////
+
+  // browsers keep audio suspended until a user gesture; touch counts only on release
+  addUnlockHandlers() {
+    const unlock = () => this.#ctx.state !== 'running' && this.#ctx.resume();
+    ['keydown', 'pointerdown', 'pointerup', 'touchend'].forEach(type =>
+      document.addEventListener(type, unlock, true)
+    );
+  }
 
   addSustainHandlers() {
     // Click Toggle
@@ -77,15 +94,38 @@ class Keyboard {
   //////////////////
 
   play = char => {
-    const note = this.#notes[char];
     this.#keys[char].classList.add('pressed');
-    note.currentTime = 0;
-    note.play().catch(() => {});
+    const buffer = this.#buffers[char];
+    if (!buffer) return;
+
+    // restriking a ringing key damps the previous strike
+    this.damp(char);
+
+    const source = new AudioBufferSourceNode(this.#ctx, { buffer });
+    const gain = new GainNode(this.#ctx);
+    source.connect(gain).connect(this.#ctx.destination);
+    source.start();
+
+    const voice = { source, gain };
+    source.onended = () => {
+      if (this.#voices[char] === voice) delete this.#voices[char];
+    };
+    this.#voices[char] = voice;
   };
 
   stop = char => {
     this.#keys[char].classList.remove('pressed');
-    !this.#isSustained && this.#notes[char].pause();
+    !this.#isSustained && this.damp(char);
+  };
+
+  damp = char => {
+    const voice = this.#voices[char];
+    if (!voice) return;
+    delete this.#voices[char];
+
+    const now = this.#ctx.currentTime;
+    voice.gain.gain.setTargetAtTime(0, now, DAMP_TIME / 5);
+    voice.source.stop(now + DAMP_TIME);
   };
 
   //////////////////
@@ -106,12 +146,8 @@ class Keyboard {
     this.pedalStatus.textContent = 'OFF';
 
     this.#chars
-      .filter(
-        char =>
-          !this.#notes[char].paused &&
-          !this.#keys[char].classList.contains('pressed')
-      )
-      .forEach(char => this.#notes[char].pause());
+      .filter(char => !this.#keys[char].classList.contains('pressed'))
+      .forEach(this.damp);
   };
 
   //////////////////
