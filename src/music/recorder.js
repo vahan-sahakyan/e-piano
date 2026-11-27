@@ -7,6 +7,8 @@ const PLAY_DELAY = 0.1; // s
 const COUNT_IN = 2; // min beats before the recording downbeat
 const PICKUP = 0.25; // share of a beat before the downbeat still counted as on it
 
+export const QUANTIZE_STEPS = [0, 8, 16]; // grid steps per bar, 0 is off
+
 /**
  * Records live notes into a layered take and loops it. With a take present,
  * recording overdubs a new layer onto the playing loop.
