@@ -1,4 +1,4 @@
-import { LIVE, noteNumber } from './piano.js';
+import { LIVE, noteNumber } from '../core/piano.js';
 
 const PERFECT = 0.05; // s from the note
 const GOOD = 0.15;

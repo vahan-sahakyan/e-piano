@@ -1,15 +1,15 @@
-import Engine from './engine.js';
-import Piano, { CHARS } from './piano.js';
-import Keyboard from './keyboard.js';
-import Clock, { MIN_BPM, MAX_BPM, DEFAULT_BPM } from './clock.js';
-import Drums, { mountDrumGrid } from './drums.js';
-import Arpeggiator, { ARP_MODES } from './arp.js';
-import Recorder from './recorder.js';
-import Practice from './practice.js';
-import Visualizer from './visualizer.js';
-import { INSTRUMENTS } from './instruments.js';
-import { connectMidi, isMidiSupported } from './midi.js';
-import { toWav, download } from './wav.js';
+import Engine from './audio/engine.js';
+import Piano, { CHARS } from './core/piano.js';
+import Keyboard from './input/keyboard.js';
+import Clock, { MIN_BPM, MAX_BPM, DEFAULT_BPM } from './core/clock.js';
+import Drums, { mountDrumGrid } from './music/sequencer.js';
+import Arpeggiator, { ARP_MODES } from './music/arp.js';
+import Recorder from './music/recorder.js';
+import Practice from './music/practice.js';
+import Visualizer from './ui/visualizer.js';
+import { INSTRUMENTS } from './audio/instruments.js';
+import { connectMidi, isMidiSupported } from './input/midi.js';
+import { toWav, download } from './audio/wav.js';
 
 const BPM_STEP = 5;
 const QUANTIZE = [0, 8, 16];

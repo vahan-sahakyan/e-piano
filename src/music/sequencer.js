@@ -1,5 +1,5 @@
-import { DRUMS } from './instruments.js';
-import { STEPS_PER_BAR } from './clock.js';
+import { DRUMS } from '../audio/instruments.js';
+import { STEPS_PER_BAR } from '../core/clock.js';
 
 const DEFAULT_PATTERN = [
   [0, 8, 10],

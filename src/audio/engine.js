@@ -1,5 +1,5 @@
 import { createVoice, releaseVoice, createNoise, playDrum } from './instruments.js';
-import { frequency } from './piano.js';
+import { frequency } from '../core/piano.js';
 
 const REVERB_TIME = 2.5; // room tail, s
 const REVERB_MIX = 0.35;
@@ -57,7 +57,7 @@ class Engine {
   load(folder, chars) {
     chars.forEach(async char => {
       try {
-        const url = `./src/${folder}Samples/key_${char}.mp3`;
+        const url = `./assets/samples/${folder}/key_${char}.mp3`;
         const data = await (await fetch(url)).arrayBuffer();
         this.#buffers[char] = await this.#ctx.decodeAudioData(data);
       } catch (err) {

@@ -1,6 +1,6 @@
-import { LIVE } from './piano.js';
-import { barLength } from './clock.js';
-import { toNotes, wrapNotes, encode, decode } from './take.js';
+import { LIVE } from '../core/piano.js';
+import { barLength } from '../core/clock.js';
+import { toNotes, wrapNotes, encode, decode } from '../core/take.js';
 
 const EARLY = 0.04; // s, playback events reach the audio clock this much ahead
 const PLAY_DELAY = 0.1; // s

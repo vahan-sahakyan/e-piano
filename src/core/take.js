@@ -1,5 +1,5 @@
 import { CHARS, MIN_OCTAVE, noteNumber } from './piano.js';
-import { INSTRUMENTS } from './instruments.js';
+import { INSTRUMENTS } from '../audio/instruments.js';
 import { MIN_BPM, MAX_BPM } from './clock.js';
 
 /**

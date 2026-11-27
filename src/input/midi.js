@@ -1,4 +1,4 @@
-import { BASE_MIDI, MIN_OCTAVE, MAX_OCTAVE, toNote } from './piano.js';
+import { BASE_MIDI, MIN_OCTAVE, MAX_OCTAVE, toNote } from '../core/piano.js';
 
 const NOTE_OFF = 0x80;
 const NOTE_ON = 0x90;

@@ -1,4 +1,4 @@
-import { CHARS } from './piano.js';
+import { CHARS } from '../core/piano.js';
 
 const SPEED = 120; // px per second
 const MIN_HEIGHT = 4;
