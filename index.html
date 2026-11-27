@@ -16,6 +16,7 @@
     <title>E-Piano</title>
   </head>
   <body>
+    <div class="stage"><canvas></canvas></div>
     <div class="piano">
       <div class="piano-container">
         <div class="white-container">
@@ -43,5 +44,36 @@
         <span class="sustain-toggle">OFF</span>
       </span>
     </button>
+    <div class="controls">
+      <div class="control stepper">
+        <button class="octave-down" type="button" aria-label="Octave down">
+          -
+        </button>
+        <span>
+          <span class="hint">Z/X</span> OCTAVE
+          <span class="octave-value">0</span>
+        </span>
+        <button class="octave-up" type="button" aria-label="Octave up">+</button>
+      </div>
+      <button class="control reverb" type="button" aria-pressed="false">
+        REVERB <span class="toggle-value">OFF</span>
+      </button>
+      <button class="control metro" type="button" aria-pressed="false">
+        <span class="hint">M</span> METRO <span class="toggle-value">OFF</span>
+      </button>
+      <div class="control stepper">
+        <button class="bpm-down" type="button" aria-label="Slower">-</button>
+        <span><span class="bpm-value">100</span> BPM</span>
+        <button class="bpm-up" type="button" aria-label="Faster">+</button>
+      </div>
+    </div>
+    <div class="controls">
+      <button class="control loop" type="button" aria-pressed="false">
+        LOOP <span class="toggle-value">OFF</span>
+      </button>
+      <button class="control record" type="button">REC</button>
+      <button class="control play" type="button" disabled>PLAY</button>
+      <button class="control share" type="button" disabled>SHARE</button>
+    </div>
   </body>
 </html>
