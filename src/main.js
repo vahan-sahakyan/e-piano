@@ -1,5 +1,7 @@
 import Engine from './audio/engine.js';
-import Piano, { CHARS } from './core/piano.js';
+import Piano from './core/piano.js';
+import { CHARS } from './core/notes.js';
+import { INSTRUMENTS } from './core/sounds.js';
 import Keyboard from './input/keyboard.js';
 import Clock, { MIN_BPM, MAX_BPM, DEFAULT_BPM } from './core/clock.js';
 import Drums, { mountDrumGrid } from './music/sequencer.js';
@@ -7,9 +9,8 @@ import Arpeggiator, { ARP_MODES } from './music/arp.js';
 import Recorder from './music/recorder.js';
 import Practice from './music/practice.js';
 import Visualizer from './ui/visualizer.js';
-import { INSTRUMENTS } from './audio/instruments.js';
 import { connectMidi, isMidiSupported } from './input/midi.js';
-import { toWav, download } from './audio/wav.js';
+import { toWav } from './audio/wav.js';
 
 const BPM_STEP = 5;
 const QUANTIZE = [0, 8, 16];
@@ -19,6 +20,18 @@ const $ = selector => document.querySelector(selector);
 
 const engine = new Engine();
 engine.load('piano', CHARS);
+// browsers keep audio suspended until a user gesture; touch counts only on release
+['keydown', 'pointerdown', 'pointerup', 'touchend'].forEach(type =>
+  document.addEventListener(type, engine.resume, true)
+);
+
+const download = (blob, name) => {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
 
 const piano = new Piano(engine);
 const clock = new Clock(engine);

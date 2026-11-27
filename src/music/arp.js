@@ -1,4 +1,4 @@
-import { noteNumber } from '../core/piano.js';
+import { noteNumber } from '../core/notes.js';
 
 export const ARP_MODES = ['OFF', 'UP', 'DOWN', 'UPDOWN', 'RANDOM'];
 

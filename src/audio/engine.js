@@ -1,5 +1,6 @@
-import { createVoice, releaseVoice, createNoise, playDrum } from './instruments.js';
-import { frequency } from '../core/piano.js';
+import { createVoice, releaseVoice } from './instruments.js';
+import { createNoise, playDrum } from './drumkit.js';
+import { frequency } from '../core/notes.js';
 
 const REVERB_TIME = 2.5; // room tail, s
 const REVERB_MIX = 0.35;
@@ -39,13 +40,6 @@ class Engine {
   #chain = createChain(this.#ctx);
   #noise = createNoise(this.#ctx);
   #buffers = {};
-
-  constructor() {
-    // browsers keep audio suspended until a user gesture; touch counts only on release
-    ['keydown', 'pointerdown', 'pointerup', 'touchend'].forEach(type =>
-      document.addEventListener(type, this.resume, true)
-    );
-  }
 
   get now() {
     return this.#ctx.currentTime;

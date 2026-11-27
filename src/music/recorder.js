@@ -1,4 +1,4 @@
-import { LIVE } from '../core/piano.js';
+import { LIVE } from '../core/notes.js';
 import { barLength } from '../core/clock.js';
 import { toNotes, wrapNotes, encode, decode } from '../core/take.js';
 

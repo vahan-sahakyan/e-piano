@@ -1,11 +1,9 @@
-import { LIVE, noteNumber } from '../core/piano.js';
+import { LIVE, pitchClass } from '../core/notes.js';
 
 const PERFECT = 0.05; // s from the note
 const GOOD = 0.15;
 const LEAD = 2; // s before the take starts
 const SWEEP = 50; // ms between miss checks
-
-const pitchClass = ({ char, octave }) => ((noteNumber(char, octave) % 12) + 12) % 12;
 
 /**
  * Plays the take as falling notes to hit on time. Matching ignores the octave.

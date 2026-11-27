@@ -1,4 +1,4 @@
-import { DRUMS } from '../audio/instruments.js';
+import { DRUMS } from '../core/sounds.js';
 import { STEPS_PER_BAR } from '../core/clock.js';
 
 const DEFAULT_PATTERN = [

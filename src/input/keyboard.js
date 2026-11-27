@@ -1,4 +1,4 @@
-import { CHARS, MIN_OCTAVE, MAX_OCTAVE, noteNumber, toNote } from '../core/piano.js';
+import { CHARS, MIN_OCTAVE, MAX_OCTAVE, noteNumber, toNote } from '../core/notes.js';
 
 const MAJOR = [0, 4, 7];
 const MINOR = [0, 3, 7];
