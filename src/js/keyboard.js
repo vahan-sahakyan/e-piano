@@ -1,8 +1,13 @@
+const hasModifier = e => e.metaKey || e.ctrlKey || e.altKey;
+
 class Keyboard {
   #chars = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'w', 'e', 't', 'y', 'u'];
   #keys = {};
   #notes = {};
   #isSustained = false;
+  #isPedalKeyDown = false;
+  #keyboardHeld = new Set();
+  #pointers = new Map();
   sustain = document.querySelector('.sustain');
   pedalStatus = document.querySelector('.sustain-toggle');
   #instrument = '';
@@ -12,16 +17,16 @@ class Keyboard {
     this.assignSamplesToNotes();
     this.addSustainHandlers();
     this.addKeyboardHandlers();
-    this.addTouchHandlers();
-    this.addMouseHandlers();
+    this.addPointerHandlers();
+    this.addFocusHandlers();
   }
 
   assignSamplesToNotes() {
     this.#chars.forEach(char => {
-      this.#notes[`${char}`] = new Audio(
+      this.#notes[char] = new Audio(
         `./src/${this.#instrument}Samples/key_${char}.mp3`
       );
-      this.#keys[`${char}`] = document.querySelector(`.key-${char}`);
+      this.#keys[char] = document.querySelector(`.key[data-key="${char}"]`);
     });
   }
 
@@ -36,51 +41,51 @@ class Keyboard {
     );
     // Key Hold
     document.addEventListener('keydown', e => {
-      if (e.repeat) return;
-      if (`${e.key}`.toLowerCase() === 'p') {
-        this.sustainON();
-      }
+      if (e.repeat || hasModifier(e) || e.code !== 'KeyP') return;
+      this.#isPedalKeyDown = true;
+      this.sustainON();
     });
     document.addEventListener('keyup', e => {
-      if (`${e.key}`.toLowerCase() === 'p') {
-        this.sustainOFF();
-      }
+      if (e.code !== 'KeyP' || !this.#isPedalKeyDown) return;
+      this.#isPedalKeyDown = false;
+      this.sustainOFF();
     });
   }
 
   addKeyboardHandlers() {
-    document.body.addEventListener('keydown', this.handleKeyDown);
-    document.body.addEventListener('keyup', this.handleKeyUp);
+    document.addEventListener('keydown', this.handleKeyDown);
+    document.addEventListener('keyup', this.handleKeyUp);
   }
-  addTouchHandlers() {
-    document.body.addEventListener('touchstart', this.handleTouchStart);
-    document.body.addEventListener('touchend', this.handleTouchEnd);
+  addPointerHandlers() {
+    const container = document.querySelector('.piano-container');
+    container.addEventListener('pointerdown', this.handlePointerDown);
+    container.addEventListener('contextmenu', e => e.preventDefault());
+    // released keys are tracked by pointer id, so the release can happen anywhere
+    window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointercancel', this.handlePointerUp);
   }
-  addMouseHandlers() {
-    document.body.addEventListener('mousedown', this.handleMouseDown);
-    document.body.addEventListener('mouseup', this.handleMouseUp);
+  addFocusHandlers() {
+    window.addEventListener('blur', this.releaseAll);
+    document.addEventListener(
+      'visibilitychange',
+      () => document.hidden && this.releaseAll()
+    );
   }
 
   //////////////////
   // PLAY-STOP LOGIC
   //////////////////
 
-  play = key => {
-    key = key?.toLowerCase();
-    if (!this.#chars.includes(key)) return;
-    this.#keys[`${key}`].classList.add('pressed');
-    this.#notes[`${key}`].currentTime = 0;
-    this.#notes[`${key}`].play();
-    // console.log('play');
+  play = char => {
+    const note = this.#notes[char];
+    this.#keys[char].classList.add('pressed');
+    note.currentTime = 0;
+    note.play().catch(() => {});
   };
 
-  stop = key => {
-    key = key?.toLowerCase();
-    if (!this.#chars.includes(key)) return;
-    this.#keys[`${key}`].classList.remove('pressed');
-
-    !this.#isSustained && this.#notes[`${key}`].pause();
-    // console.log('stop');
+  stop = char => {
+    this.#keys[char].classList.remove('pressed');
+    !this.#isSustained && this.#notes[char].pause();
   };
 
   //////////////////
@@ -90,63 +95,86 @@ class Keyboard {
   sustainON = () => {
     this.#isSustained = true;
     this.sustain.style.backgroundColor = '#262';
+    this.sustain.setAttribute('aria-pressed', 'true');
     this.pedalStatus.textContent = 'ON';
   };
   sustainOFF = () => {
     this.#isSustained = false;
 
     this.sustain.style.backgroundColor = '#444';
+    this.sustain.setAttribute('aria-pressed', 'false');
     this.pedalStatus.textContent = 'OFF';
 
-    const playingNotes = this.#chars
+    this.#chars
       .filter(
         char =>
-          !this.#notes[`${char}`].paused &&
-          !this.#keys[`${char}`].className.includes('pressed')
+          !this.#notes[char].paused &&
+          !this.#keys[char].classList.contains('pressed')
       )
-      .map(playingChar => this.#notes[`${playingChar}`]);
-
-    playingNotes.forEach(playingNote => playingNote.pause());
+      .forEach(char => this.#notes[char].pause());
   };
 
   //////////////////
   // KEYBOARD LOGIC
   //////////////////
 
+  // physical key position, so it works on any keyboard layout
+  charFromCode = code => {
+    const char = /^Key([A-Z])$/.exec(code ?? '')?.[1].toLowerCase();
+    return this.#chars.includes(char) ? char : null;
+  };
+
   handleKeyDown = e => {
-    if (e.repeat) return;
-    this.play(e.key);
+    if (e.repeat || hasModifier(e)) return;
+    const char = this.charFromCode(e.code);
+    if (!char) return;
+    this.#keyboardHeld.add(char);
+    this.play(char);
   };
   handleKeyUp = e => {
-    this.stop(e.key);
-  };
-
-  keyFromDOM = e => e?.target?.closest('.key')?.classList[2]?.slice(-1);
-
-  //////////////////
-  // TOUCH LOGIC
-  //////////////////
-
-  handleTouchStart = e => {
-    e.stopPropagation();
-    this.play(this.keyFromDOM(e));
-  };
-  handleTouchEnd = e => {
-    e.stopPropagation();
-    this.stop(this.keyFromDOM(e));
+    // macOS drops keyup of keys released while Cmd is held
+    if (e.key === 'Meta') return this.releaseKeyboard();
+    const char = this.charFromCode(e.code);
+    if (char && this.#keyboardHeld.delete(char)) this.stop(char);
   };
 
   //////////////////
-  // MOUSE LOGIC
+  // POINTER LOGIC (MOUSE, TOUCH, PEN)
   //////////////////
 
-  handleMouseDown = e => {
-    e.stopPropagation();
-    this.play(this.keyFromDOM(e));
+  handlePointerDown = e => {
+    if (e.button !== 0) return;
+    const char = e.target.closest('.key')?.dataset.key;
+    if (!char) return;
+    e.preventDefault();
+    this.#pointers.set(e.pointerId, char);
+    this.play(char);
   };
-  handleMouseUp = e => {
-    e.stopPropagation();
-    this.stop(this.keyFromDOM(e));
+  handlePointerUp = e => {
+    const char = this.#pointers.get(e.pointerId);
+    if (!char) return;
+    this.#pointers.delete(e.pointerId);
+    this.stop(char);
+  };
+
+  //////////////////
+  // RELEASE LOGIC
+  //////////////////
+
+  releaseKeyboard = () => {
+    this.#keyboardHeld.forEach(char => this.stop(char));
+    this.#keyboardHeld.clear();
+  };
+
+  // keyup and pointerup are lost when the window loses focus
+  releaseAll = () => {
+    this.releaseKeyboard();
+    this.#pointers.forEach(char => this.stop(char));
+    this.#pointers.clear();
+    if (this.#isPedalKeyDown) {
+      this.#isPedalKeyDown = false;
+      this.sustainOFF();
+    }
   };
 }
 // END of class KEYBOARD

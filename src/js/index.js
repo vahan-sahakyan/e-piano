@@ -1,5 +1,4 @@
 import Keyboard from './keyboard.js';
-import './updateTheme.js';
 
 /**
  * Future version will have:

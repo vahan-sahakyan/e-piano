@@ -1,7 +1,7 @@
 * {
   margin: 0;
   padding: 0;
-  box-sizing: inherit;
+  box-sizing: border-box;
 }
 
 body {
@@ -9,7 +9,7 @@ body {
   flex-direction: column;
   justify-content: center;
 
-  height: 100vh;
+  min-height: 100vh;
   background-color: #eee;
 }
 
@@ -19,14 +19,15 @@ body {
   justify-content: center;
   background-color: #444;
   max-width: 1200px;
-  min-width: 1000px;
-  width: 100vw;
+  width: 100%;
   height: 70px;
   margin: 0 auto;
+  border: none;
+  cursor: pointer;
 }
 .pedal-status {
   font-family: sans-serif;
-  font-size: 2rem;
+  font-size: clamp(1rem, 4vw, 2rem);
   font-weight: 600;
   color: #fff;
 }
@@ -34,15 +35,13 @@ body {
   filter: brightness(90%);
   font-weight: 100;
 }
-.piano {
-  min-width: 1000px;
-}
 
 .piano-container {
   cursor: pointer;
   margin: 0 auto;
   max-width: 1200px;
   position: relative;
+  touch-action: none;
 
   /* DISABLE TEXT SELECTION */
   -webkit-touch-callout: none; /* iOS Safari */
@@ -55,47 +54,48 @@ body {
 }
 
 .white-container {
-  z-index: 100;
-  height: 500px;
+  height: min(500px, 70vh);
   background-color: #aaa;
   display: flex;
+  gap: 6px;
+  padding: 0 6px;
 }
 
 .white {
-  margin-left: 6px;
   margin-bottom: 6px;
   background-color: #fff;
   flex: 1;
 }
 .black-container {
-  z-index: 200;
-  width: 95%;
-  height: 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-evenly;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* centered on the boundary after white key number --slot */
+.black {
   position: absolute;
   top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-}
-.black {
-  margin-left: 6px;
-  margin-bottom: 6px;
+  left: calc(var(--slot) * 100% / 8);
+  width: calc(100% / 8 * 0.6);
+  height: 60%;
+  transform: translateX(-50%);
   background-color: #222;
-  flex: 1;
-  max-width: 90px;
-  height: 300px;
+  pointer-events: auto;
 }
-.key-w {
-  margin-left: 50px;
+.black[data-key='w'] {
+  --slot: 1;
 }
-.key-e {
-  margin-right: 150px;
+.black[data-key='e'] {
+  --slot: 2;
 }
-.key-u {
-  margin-right: 140px;
+.black[data-key='t'] {
+  --slot: 4;
+}
+.black[data-key='y'] {
+  --slot: 5;
+}
+.black[data-key='u'] {
+  --slot: 6;
 }
 
 .pressed {
@@ -110,7 +110,7 @@ body {
 }
 .key p {
   font-family: sans-serif;
-  font-size: 2rem;
+  font-size: clamp(1rem, 3vw, 2rem);
   font-weight: bold;
   margin-bottom: 20px;
   opacity: 0.2;
