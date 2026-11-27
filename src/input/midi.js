@@ -8,11 +8,11 @@ const SUSTAIN_CC = 64;
 export const isMidiSupported = () => 'requestMIDIAccess' in navigator;
 
 /**
- * Routes every connected MIDI input into the keyboard, including velocity
+ * Routes every connected MIDI input into the performer, including velocity
  * and the sustain pedal. Notes outside the sample range are ignored.
  * @param onChange called with the number of connected inputs
  */
-export const connectMidi = async (keyboard, piano, onChange) => {
+export const connectMidi = async (performer, piano, onChange) => {
   const access = await navigator.requestMIDIAccess();
 
   const handle = ({ data: [status, data1, data2] }) => {
@@ -21,9 +21,9 @@ export const connectMidi = async (keyboard, piano, onChange) => {
     if (type === NOTE_ON && data2 > 0) {
       const { char, octave } = toNote(data1 - BASE_MIDI);
       if (octave < MIN_OCTAVE || octave > MAX_OCTAVE) return;
-      keyboard.press(id, char, octave, { velocity: data2 / 127 });
+      performer.press(id, char, octave, { velocity: data2 / 127 });
     } else if (type === NOTE_OFF || type === NOTE_ON) {
-      keyboard.release(id);
+      performer.release(id);
     } else if (type === CONTROL && data1 === SUSTAIN_CC) {
       piano.setSustain(data2 >= 64);
     }

@@ -2,7 +2,9 @@ import Engine from './audio/engine.js';
 import Piano from './core/piano.js';
 import { CHARS } from './core/notes.js';
 import { INSTRUMENTS } from './core/sounds.js';
-import Keyboard from './input/keyboard.js';
+import KeyboardInput from './input/keyboard.js';
+import Performer from './music/performer.js';
+import { mountKeys } from './ui/keys.js';
 import Clock, { MIN_BPM, MAX_BPM, DEFAULT_BPM } from './core/clock.js';
 import Drums, { mountDrumGrid } from './music/sequencer.js';
 import Arpeggiator, { ARP_MODES } from './music/arp.js';
@@ -40,7 +42,9 @@ const arp = new Arpeggiator(piano, engine, clock);
 // a new take snaps to bars when the grid is audible
 const recorder = new Recorder(piano, engine, clock, () => clock.click || drums.enabled);
 const practice = new Practice(piano, engine, clock, recorder);
-const keyboard = new Keyboard(piano, arp);
+const performer = new Performer(piano, arp);
+new KeyboardInput($('.piano-container'), performer, piano);
+mountKeys(piano, performer);
 new Visualizer($('.stage canvas'), $('.piano-container'), piano, engine, practice);
 mountDrumGrid($('.drum-grid'), drums);
 const defaultDrums = drums.code;
@@ -60,7 +64,7 @@ const loopOrigin = () => recorder.cycleStart ?? undefined;
 
 const actions = {
   instrument: () => (piano.instrument = (piano.instrument + 1) % INSTRUMENTS.length),
-  chord: () => (keyboard.chord = !keyboard.chord),
+  chord: () => (performer.chord = !performer.chord),
   arp: () => arp.setMode((arp.mode + 1) % ARP_MODES.length),
   reverb: () => engine.setReverb(!engine.isReverb),
   metro: () => clock.setClick(!clock.click, loopOrigin()),
@@ -137,7 +141,7 @@ const render = () => {
   const isBusy = state !== 'idle' || practice.active;
 
   show(buttons.instrument, INSTRUMENTS[piano.instrument]);
-  show(buttons.chord, onOff(keyboard.chord), keyboard.chord);
+  show(buttons.chord, onOff(performer.chord), performer.chord);
   show(buttons.arp, ARP_MODES[arp.mode], arp.enabled);
   show(buttons.reverb, onOff(engine.isReverb), engine.isReverb);
   show(buttons.metro, onOff(clock.click), clock.click);
@@ -243,7 +247,7 @@ shareButton.addEventListener('click', async () => {
 // MIDI needs a secure context and a supporting browser
 if (isMidiSupported()) {
   midiButton.addEventListener('click', () =>
-    connectMidi(keyboard, piano, count =>
+    connectMidi(performer, piano, count =>
       show(midiButton, count ? `ON ${count}` : 'NONE', count > 0)
     ).catch(() => show(midiButton, 'BLOCKED', false))
   );
