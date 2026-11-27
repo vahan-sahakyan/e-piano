@@ -4,3 +4,7 @@ body {
 .white-container {
   background-color: #888;
 }
+.stage,
+.drum-label {
+  color: #ddd;
+}

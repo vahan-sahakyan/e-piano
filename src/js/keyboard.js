@@ -1,23 +1,34 @@
-import { CHARS, MIN_OCTAVE, MAX_OCTAVE } from './piano.js';
+import { CHARS, MIN_OCTAVE, MAX_OCTAVE, noteNumber, toNote } from './piano.js';
+
+const MAJOR = [0, 4, 7];
+const MINOR = [0, 3, 7];
+const MIN_VELOCITY = 0.3; // touching the top of a key
 
 const hasModifier = e => e.metaKey || e.ctrlKey || e.altKey;
 
+/**
+ * Turns keyboard, pointer and MIDI input into notes. Each input id holds the
+ * notes it started, so releases match presses even if settings changed since.
+ */
 class Keyboard {
+  chord = false;
   #piano;
+  #arp;
   #octave = 0;
   #keys = {};
-  #struck = new Map(); // char -> octave it was struck in
+  #presses = new Map(); // input id -> { notes, arp }
+  #lit = new Map(); // channel:note -> key element
   #isPedalKeyDown = false;
-  #keyboardHeld = new Set();
-  #pointers = new Map();
+  #pointers = new Map(); // pointer id -> { char, velocity }
   sustain = document.querySelector('.sustain');
   pedalStatus = document.querySelector('.sustain-toggle');
   octaveValue = document.querySelector('.octave-value');
   octaveDown = document.querySelector('.octave-down');
   octaveUp = document.querySelector('.octave-up');
 
-  constructor(piano) {
+  constructor(piano, arp) {
     this.#piano = piano;
+    this.#arp = arp;
     CHARS.forEach(char => {
       this.#keys[char] = document.querySelector(`.key[data-key="${char}"]`);
     });
@@ -29,18 +40,18 @@ class Keyboard {
     this.addFocusHandlers();
   }
 
+  get octave() {
+    return this.#octave;
+  }
+
   //////////////////
   // HANDLERS
   //////////////////
 
   // keys light up for playback too, so the view follows the piano, not the input
   addPianoListeners() {
-    this.#piano.addEventListener('noteon', ({ detail }) =>
-      this.#keys[detail.char].classList.add('pressed')
-    );
-    this.#piano.addEventListener('noteoff', ({ detail }) =>
-      this.#keys[detail.char].classList.remove('pressed')
-    );
+    this.#piano.addEventListener('noteon', ({ detail }) => this.#light(detail, true));
+    this.#piano.addEventListener('noteoff', ({ detail }) => this.#light(detail, false));
     this.#piano.addEventListener('sustain', ({ detail }) => {
       this.sustain.setAttribute('aria-pressed', detail.on);
       this.pedalStatus.textContent = detail.on ? 'ON' : 'OFF';
@@ -83,7 +94,8 @@ class Keyboard {
     const container = document.querySelector('.piano-container');
     container.addEventListener('pointerdown', this.handlePointerDown);
     container.addEventListener('contextmenu', e => e.preventDefault());
-    // released keys are tracked by pointer id, so the release can happen anywhere
+    // pointers are tracked by id, so moves and releases can happen anywhere
+    window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
     window.addEventListener('pointercancel', this.handlePointerUp);
   }
@@ -99,19 +111,49 @@ class Keyboard {
   // PLAY-STOP LOGIC
   //////////////////
 
-  play = char => {
-    this.stop(char);
-    this.#struck.set(char, this.#octave);
-    this.#piano.noteOn(char, this.#octave);
+  // minor applies in chord mode
+  press = (id, char, octave, { velocity = 1, minor = false } = {}) => {
+    this.release(id);
+    const root = noteNumber(char, octave);
+    const notes = this.chord
+      ? (minor ? MINOR : MAJOR).map(step =>
+          step ? toNote(root + step, octave) : { char, octave }
+        )
+      : [{ char, octave }];
+    const arp = this.#arp.enabled;
+    this.#presses.set(id, { notes, arp });
+    notes.forEach(note =>
+      arp
+        ? this.#arp.press(note, velocity)
+        : this.#piano.noteOn(note.char, note.octave, { velocity })
+    );
   };
 
-  // releases the note in the octave it was struck in, even if the octave changed since
-  stop = char => {
-    if (!this.#struck.has(char)) return;
-    const octave = this.#struck.get(char);
-    this.#struck.delete(char);
-    this.#piano.noteOff(char, octave);
+  release = id => {
+    const press = this.#presses.get(id);
+    if (!press) return;
+    this.#presses.delete(id);
+    press.notes.forEach(note =>
+      press.arp ? this.#arp.release(note) : this.#piano.noteOff(note.char, note.octave)
+    );
   };
+
+  // lights the key of each pitch within the visible octave
+  #light({ char, octave, channel }, on) {
+    const n = noteNumber(char, octave);
+    const id = `${channel}:${n}`;
+    if (on) {
+      const key = this.#keys[CHARS[n - 12 * this.#octave]];
+      if (!key) return;
+      this.#lit.set(id, key);
+      key.classList.add('pressed');
+      return;
+    }
+    const key = this.#lit.get(id);
+    if (!key) return;
+    this.#lit.delete(id);
+    ![...this.#lit.values()].includes(key) && key.classList.remove('pressed');
+  }
 
   //////////////////
   // OCTAVE LOGIC
@@ -138,49 +180,65 @@ class Keyboard {
   handleKeyDown = e => {
     if (e.repeat || hasModifier(e)) return;
     const char = this.charFromCode(e.code);
-    if (!char) return;
-    this.#keyboardHeld.add(char);
-    this.play(char);
+    char && this.press(`key:${char}`, char, this.#octave, { minor: e.shiftKey });
   };
   handleKeyUp = e => {
     // macOS drops keyup of keys released while Cmd is held
-    if (e.key === 'Meta') return this.releaseKeyboard();
+    if (e.key === 'Meta') return this.releaseInputs('key:');
     const char = this.charFromCode(e.code);
-    if (char && this.#keyboardHeld.delete(char)) this.stop(char);
+    char && this.release(`key:${char}`);
   };
 
   //////////////////
   // POINTER LOGIC (MOUSE, TOUCH, PEN)
   //////////////////
 
+  // lower on the key plays louder
+  #velocity(key, y) {
+    const { top, height } = key.getBoundingClientRect();
+    const depth = Math.min(1, Math.max(0, (y - top) / height));
+    return MIN_VELOCITY + (1 - MIN_VELOCITY) * depth;
+  }
+
+  #pointerPress(e, key) {
+    const char = key.dataset.key;
+    const velocity = this.#velocity(key, e.clientY);
+    this.#pointers.set(e.pointerId, char);
+    this.press(`pointer:${e.pointerId}`, char, this.#octave, {
+      velocity,
+      minor: e.shiftKey,
+    });
+  }
+
   handlePointerDown = e => {
     if (e.button !== 0) return;
-    const char = e.target.closest('.key')?.dataset.key;
-    if (!char) return;
+    const key = e.target.closest('.key');
+    if (!key) return;
     e.preventDefault();
-    this.#pointers.set(e.pointerId, char);
-    this.play(char);
+    this.#pointerPress(e, key);
   };
-  handlePointerUp = e => {
+  // sliding across keys plays each one
+  handlePointerMove = e => {
     const char = this.#pointers.get(e.pointerId);
     if (!char) return;
-    this.#pointers.delete(e.pointerId);
-    this.stop(char);
+    const key = document.elementFromPoint(e.clientX, e.clientY)?.closest('.key');
+    if (key && key.dataset.key !== char) this.#pointerPress(e, key);
+  };
+  handlePointerUp = e => {
+    if (!this.#pointers.delete(e.pointerId)) return;
+    this.release(`pointer:${e.pointerId}`);
   };
 
   //////////////////
   // RELEASE LOGIC
   //////////////////
 
-  releaseKeyboard = () => {
-    this.#keyboardHeld.forEach(char => this.stop(char));
-    this.#keyboardHeld.clear();
-  };
+  releaseInputs = prefix =>
+    [...this.#presses.keys()].filter(id => id.startsWith(prefix)).forEach(this.release);
 
   // keyup and pointerup are lost when the window loses focus
   releaseAll = () => {
-    this.releaseKeyboard();
-    this.#pointers.forEach(char => this.stop(char));
+    this.releaseInputs('');
     this.#pointers.clear();
     if (this.#isPedalKeyDown) {
       this.#isPedalKeyDown = false;

@@ -1,47 +1,68 @@
-// chromatic order, C to C
+// chromatic order, C4 to C5
 export const CHARS = ['a', 'w', 's', 'e', 'd', 'f', 't', 'g', 'y', 'h', 'u', 'j', 'k'];
 export const MIN_OCTAVE = -2;
 export const MAX_OCTAVE = 2;
+export const BASE_MIDI = 60; // the 'a' sample is C4
+export const LIVE = 'live';
 
-const noteId = (char, octave) => CHARS.indexOf(char) + 12 * octave;
+export const noteNumber = (char, octave) => CHARS.indexOf(char) + 12 * octave;
+
+// the top C maps to 'k' of the base octave, so it uses its own sample
+export const toNote = (n, baseOctave = Math.floor(n / 12)) => {
+  if (n - 12 * baseOctave === 12) return { char: 'k', octave: baseOctave };
+  return { char: CHARS[((n % 12) + 12) % 12], octave: Math.floor(n / 12) };
+};
+
+export const frequency = (char, octave) =>
+  440 * 2 ** ((BASE_MIDI + noteNumber(char, octave) - 69) / 12);
 
 /**
  * Note state shared by live input and playback.
- * Emits 'noteon', 'noteoff' ({ char, octave }) and 'sustain' ({ on }).
- * `when` is an audio clock time for scheduled playback, now if omitted.
+ * Emits 'noteon', 'noteoff' ({ char, octave, velocity, instrument, channel, when })
+ * and 'sustain' ({ on, when }), each at its audio time.
+ * Channels keep layers apart; the pedal only holds the live channel.
+ * `when` is an audio clock time for scheduled notes, now if omitted.
  */
 class Piano extends EventTarget {
+  instrument = 0;
+  isSustained = false;
   #engine;
   #voices = new Map();
   #held = new Set();
-  isSustained = false;
 
   constructor(engine) {
     super();
     this.#engine = engine;
   }
 
-  noteOn(char, octave, when) {
-    const id = noteId(char, octave);
+  noteOn(char, octave, options = {}) {
+    const {
+      when,
+      velocity = 1,
+      instrument = this.instrument,
+      channel = LIVE,
+    } = options;
+    const id = `${channel}:${noteNumber(char, octave)}`;
     // restriking a ringing note damps the previous strike
     this.#damp(id, when);
 
-    const voice = this.#engine.start(char, octave, when);
+    const voice = this.#engine.start(char, octave, { when, velocity, instrument });
     if (voice) {
-      voice.source.onended = () => {
+      voice.nodes[0].onended = () => {
         if (this.#voices.get(id) === voice) this.#voices.delete(id);
       };
       this.#voices.set(id, voice);
     }
     this.#held.add(id);
-    this.#emit('noteon', { char, octave });
+    this.#emit('noteon', { char, octave, velocity, instrument, channel }, when);
   }
 
-  noteOff(char, octave, when) {
-    const id = noteId(char, octave);
+  noteOff(char, octave, { when, channel = LIVE } = {}) {
+    const id = `${channel}:${noteNumber(char, octave)}`;
     if (!this.#held.delete(id)) return;
-    !this.isSustained && this.#damp(id, when);
-    this.#emit('noteoff', { char, octave });
+    const sustained = this.isSustained && channel === LIVE;
+    !sustained && this.#damp(id, when);
+    this.#emit('noteoff', { char, octave, channel }, when);
   }
 
   setSustain(on, when) {
@@ -49,10 +70,10 @@ class Piano extends EventTarget {
     this.isSustained = on;
     if (!on) {
       [...this.#voices.keys()]
-        .filter(id => !this.#held.has(id))
+        .filter(id => id.startsWith(`${LIVE}:`) && !this.#held.has(id))
         .forEach(id => this.#damp(id, when));
     }
-    this.#emit('sustain', { on });
+    this.#emit('sustain', { on }, when);
   }
 
   #damp(id, when) {
@@ -62,8 +83,11 @@ class Piano extends EventTarget {
     this.#engine.damp(voice, when);
   }
 
-  #emit(type, detail) {
-    this.dispatchEvent(new CustomEvent(type, { detail }));
+  #emit(type, detail, when = this.#engine.now) {
+    const fire = () =>
+      this.dispatchEvent(new CustomEvent(type, { detail: { ...detail, when } }));
+    const delay = (when - this.#engine.now) * 1000;
+    delay > 1 ? setTimeout(fire, delay) : fire();
   }
 }
 

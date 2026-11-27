@@ -1,79 +1,65 @@
-import { CHARS, MIN_OCTAVE, MAX_OCTAVE } from './piano.js';
-import { MIN_BPM, MAX_BPM, barLength } from './metronome.js';
-
-/**
- * A take is { events: [[time ms, op]], length ms, bpm }, with bpm set when
- * recorded to the metronome. Ops: octave digit + char (lowercase on,
- * uppercase off), '*' pedal on, '_' pedal off.
- * Encoded as op + base36 delay since the previous token, joined by '.':
- * an optional 'b' + bpm header, the events, then '-' marking the end.
- * All of it survives URLSearchParams unescaped.
- */
-const PEDAL_ON = '*';
-const PEDAL_OFF = '_';
-const END = '-';
-const BPM = 'b';
-const TOKEN = /^(\d[a-zA-Z]|[*_b-])([0-9a-z]+)$/;
+import { LIVE } from './piano.js';
+import { barLength } from './clock.js';
+import { toNotes, wrapNotes, encode, decode } from './take.js';
 
 const EARLY = 0.04; // s, playback events reach the audio clock this much ahead
 const PLAY_DELAY = 0.1; // s
 const COUNT_IN = 2; // min beats before the recording downbeat
 const PICKUP = 0.25; // share of a beat before the downbeat still counted as on it
 
-const noteOp = ({ char, octave }, on) =>
-  `${octave - MIN_OCTAVE}${on ? char : char.toUpperCase()}`;
-
-const parseNoteOp = op => ({
-  char: op[1].toLowerCase(),
-  octave: +op[0] + MIN_OCTAVE,
-  on: op[1] === op[1].toLowerCase(),
-});
-
-const isValidOp = op => {
-  if (op.length === 1) return true;
-  const { char, octave } = parseNoteOp(op);
-  return CHARS.includes(char) && octave <= MAX_OCTAVE;
-};
-
 /**
- * Records and replays piano events. Emits 'change' on state or take updates.
+ * Records live notes into a layered take and loops it. With a take present,
+ * recording overdubs a new layer onto the playing loop.
+ * Emits 'change' on state or take updates.
  */
 class Recorder extends EventTarget {
   loop = false;
+  quantize = 0; // grid steps per bar, 0 is off
   #piano;
   #engine;
-  #metronome;
+  #clock;
+  #isGridded;
   #take = null;
   #recording = null;
   #playing = null;
 
-  constructor(piano, engine, metronome) {
+  // isGridded tells whether the grid is audible, so a new take snaps to bars
+  constructor(piano, engine, clock, isGridded) {
     super();
     this.#piano = piano;
     this.#engine = engine;
-    this.#metronome = metronome;
+    this.#clock = clock;
+    this.#isGridded = isGridded;
     piano.addEventListener('noteon', ({ detail }) =>
-      this.#capture(noteOp(detail, true))
+      this.#capture({ ...detail, type: 'on' })
     );
     piano.addEventListener('noteoff', ({ detail }) =>
-      this.#capture(noteOp(detail, false))
+      this.#capture({ ...detail, type: 'off' })
     );
     piano.addEventListener('sustain', ({ detail }) =>
-      this.#capture(detail.on ? PEDAL_ON : PEDAL_OFF)
+      this.#capture({ ...detail, type: 'pedal', channel: LIVE })
     );
   }
 
   get state() {
     const recording = this.#recording;
     if (recording) {
-      const counting = recording.start > this.#engine.now;
+      const counting = !recording.overdub && recording.start > this.#engine.now;
       return counting ? 'counting' : 'recording';
     }
     return this.#playing ? 'playing' : 'idle';
   }
 
+  get isPlaying() {
+    return this.#playing !== null;
+  }
+
   get hasTake() {
     return this.#take !== null;
+  }
+
+  get layerCount() {
+    return this.#take?.layers.length ?? 0;
   }
 
   get takeBpm() {
@@ -88,70 +74,74 @@ class Recorder extends EventTarget {
     return this.#playing?.cycleStart ?? null;
   }
 
+  // follows the current tempo for grid takes
+  get scale() {
+    const bpm = this.#take?.bpm;
+    return bpm ? bpm / this.#clock.bpm : 1;
+  }
+
+  // s
+  get cycleLength() {
+    return this.#take ? (this.#take.length * this.scale) / 1000 : 0;
+  }
+
   get code() {
-    const take = this.#take;
-    if (!take) return '';
-    const tokens = take.bpm ? [BPM + take.bpm.toString(36)] : [];
-    let last = 0;
-    take.events.forEach(([time, op]) => {
-      const rounded = Math.round(time);
-      tokens.push(op + (rounded - last).toString(36));
-      last = rounded;
-    });
-    tokens.push(END + (Math.round(take.length) - last).toString(36));
-    return tokens.join('.');
+    return this.#take ? encode(this.#take) : '';
   }
 
   load(code) {
-    const events = [];
-    let bpm = null;
-    let time = 0;
-    let length = null;
-    for (const [i, token] of code.split('.').entries()) {
-      const [, op, delay] = TOKEN.exec(token) ?? [];
-      if (!op || !isValidOp(op)) return false;
-      const value = parseInt(delay, 36);
-      if (op === BPM) {
-        if (i > 0 || value < MIN_BPM || value > MAX_BPM) return false;
-        bpm = value;
-        continue;
-      }
-      time += value;
-      if (op === END) {
-        length = time;
-        break;
-      }
-      events.push([time, op]);
-    }
-    if (!events.length) return false;
-
+    const take = decode(code);
+    if (!take) return false;
     this.stop();
-    this.#take = { events, bpm, length: length ?? time };
+    this.#take = take;
     this.#emit();
     return true;
+  }
+
+  /**
+   * Notes of one pass, quantized and at the current tempo, with layer channels.
+   * @returns { char, octave, velocity, instrument, channel, on, off }, times in s
+   */
+  cycleNotes() {
+    if (!this.#take) return [];
+    const { layers, length, bpm } = this.#take;
+    const scale = this.scale / 1000;
+    const grid = bpm && this.quantize ? (barLength(bpm) * 1000) / this.quantize : 0;
+    return layers.flatMap((notes, layer) =>
+      notes.map(note => {
+        const time = grid ? (Math.round(note.time / grid) * grid) % length : note.time;
+        const end = Math.min(time + note.duration, length);
+        return { ...note, channel: `layer${layer}`, on: time * scale, off: end * scale };
+      })
+    );
   }
 
   //////////////////
   // RECORDING
   //////////////////
 
-  // with the metronome on, recording starts on a downbeat after a count-in
   record() {
-    this.stop();
-    const metronome = this.#metronome;
+    if (this.#recording) return;
+    const clock = this.#clock;
     const recording = {
       events: [],
-      open: new Set(),
       sustained: this.#piano.isSustained,
       start: null,
       bpm: null,
       pickup: 0,
+      overdub: false,
       timer: null,
     };
-    if (metronome.enabled) {
-      recording.bpm = metronome.bpm;
-      recording.start = metronome.nextDownbeat(metronome.beat * COUNT_IN);
-      recording.pickup = metronome.beat * PICKUP;
+
+    if (this.#take) {
+      recording.overdub = true;
+      !this.#playing && this.play();
+      recording.start = this.#playing.cycleStart;
+    } else if (this.#isGridded()) {
+      // a new grid take starts on a downbeat after a count-in
+      recording.bpm = clock.bpm;
+      recording.start = clock.nextDownbeat(clock.beat * COUNT_IN);
+      recording.pickup = clock.beat * PICKUP;
       recording.timer = setTimeout(
         () => this.#emit(),
         (recording.start - this.#engine.now) * 1000 + 20
@@ -161,63 +151,70 @@ class Recorder extends EventTarget {
     this.#emit();
   }
 
-  #capture(op) {
+  stopRecording() {
     const recording = this.#recording;
     if (!recording) return;
-    const isNote = op.length === 2;
-    const now = this.#engine.now;
-    // free-time takes start at the first note
-    recording.start ??= now;
-
-    let time = now - recording.start;
-    if (time < -recording.pickup) {
-      if (!isNote) recording.sustained = op === PEDAL_ON;
-      return;
-    }
-    time = Math.max(0, time) * 1000;
-
-    if (isNote) {
-      const key = op.toLowerCase();
-      if (op === key) recording.open.add(key);
-      // skips releases of notes struck before recording started
-      else if (!recording.open.delete(key)) return;
-    }
-    if (!recording.events.length && recording.sustained && op !== PEDAL_ON) {
-      recording.events.push([0, PEDAL_ON]);
-    }
-    recording.events.push([time, op]);
-  }
-
-  // metronome takes are rounded to whole bars, so they loop seamlessly
-  #finishRecording() {
-    const recording = this.#recording;
     this.#recording = null;
     clearTimeout(recording.timer);
-    if (recording.start === null) return;
+    recording.start !== null && this.#saveRecording(recording);
+    this.#emit();
+  }
 
-    let length = (this.#engine.now - recording.start) * 1000;
-    if (length <= 0) return;
-    if (recording.bpm) {
-      const bar = barLength(recording.bpm) * 1000;
-      length = Math.max(1, Math.round(length / bar)) * bar;
+  // drops the pass being recorded, else the last layer
+  undo() {
+    if (this.#recording) {
+      clearTimeout(this.#recording.timer);
+      this.#recording = null;
+    } else if (this.#take) {
+      this.#take.layers.pop();
+      if (!this.#take.layers.length) {
+        this.stop();
+        this.#take = null;
+      }
     }
+    this.#emit();
+  }
 
-    // drops what was played past the end, releasing notes still held there
-    const events = [];
-    const open = new Set();
-    recording.events.forEach(([time, op]) => {
-      const isNote = op.length === 2;
-      const key = op.toLowerCase();
-      if (time >= length) {
-        if (isNote && op !== key && open.delete(key)) events.push([length, op]);
+  #capture(event) {
+    const recording = this.#recording;
+    if (!recording || event.channel !== LIVE) return;
+    // free-time takes start at the first note
+    recording.start ??= event.when;
+
+    let time = event.when - recording.start;
+    if (!recording.overdub) {
+      if (time < -recording.pickup) {
+        if (event.type === 'pedal') recording.sustained = event.on;
         return;
       }
-      if (isNote) op === key ? open.add(key) : open.delete(key);
-      events.push([time, op]);
-    });
-    open.forEach(key => events.push([length, key[0] + key[1].toUpperCase()]));
+      time = Math.max(0, time);
+    }
+    if (!recording.events.length && recording.sustained) {
+      recording.events.push({ type: 'pedal', on: true, time: 0 });
+    }
+    // overdub times are in the take's own tempo
+    const scale = recording.overdub ? this.scale : 1;
+    recording.events.push({ ...event, time: (time / scale) * 1000 });
+  }
 
-    if (events.length) this.#take = { events, length, bpm: recording.bpm };
+  #saveRecording(recording) {
+    let end = (this.#engine.now - recording.start) * 1000;
+
+    if (recording.overdub) {
+      end /= this.scale;
+      const notes = wrapNotes(toNotes(recording.events, end), this.#take.length);
+      notes.length && this.#take.layers.push(notes);
+      return;
+    }
+
+    if (end <= 0) return;
+    // grid takes are rounded to whole bars, so they loop seamlessly
+    if (recording.bpm) {
+      const bar = barLength(recording.bpm) * 1000;
+      end = Math.max(1, Math.round(end / bar)) * bar;
+    }
+    const notes = toNotes(recording.events, end);
+    if (notes.length) this.#take = { layers: [notes], length: end, bpm: recording.bpm };
   }
 
   //////////////////
@@ -225,25 +222,17 @@ class Recorder extends EventTarget {
   //////////////////
 
   play() {
-    if (!this.#take) return;
-    this.stop();
-    const { bpm } = this.#take;
-    this.#playing = {
-      timers: new Set(),
-      notes: new Map(),
-      sustain: false,
-      // metronome takes follow the current tempo
-      scale: bpm ? bpm / this.#metronome.bpm : 1,
-      cycleStart: 0,
-    };
+    if (!this.#take || this.#playing) return;
     const start = this.#engine.now + PLAY_DELAY;
-    this.#metronome.align(start);
+    this.#playing = { timers: new Set(), notes: new Map(), cycleStart: start };
+    this.#clock.align(start);
     this.#cycle(start);
     this.#emit();
   }
 
+  // stops playback and any recording
   stop() {
-    if (this.#recording) this.#finishRecording();
+    this.stopRecording();
     if (this.#playing) {
       this.#playing.timers.forEach(clearTimeout);
       this.#finish();
@@ -253,15 +242,20 @@ class Recorder extends EventTarget {
 
   #cycle(start) {
     const playing = this.#playing;
-    const { events, length } = this.#take;
     playing.cycleStart = start;
-    events.forEach(([time, op]) =>
-      this.#at(start + (time * playing.scale) / 1000, when =>
-        this.#apply(op, when)
-      )
-    );
-    this.#at(start + (length * playing.scale) / 1000, when => {
-      this.#releaseNotes(when);
+    this.cycleNotes().forEach(note => {
+      const { char, octave, channel } = note;
+      const key = `${channel}:${octave}${char}`;
+      this.#at(start + note.on, when => {
+        playing.notes.set(key, note);
+        this.#piano.noteOn(char, octave, { ...note, when });
+      });
+      this.#at(start + note.off, when => {
+        playing.notes.delete(key);
+        this.#piano.noteOff(char, octave, { when, channel });
+      });
+    });
+    this.#at(start + this.cycleLength, when => {
       if (this.loop) return this.#cycle(when);
       this.#finish(when);
       this.#emit();
@@ -279,34 +273,10 @@ class Recorder extends EventTarget {
     playing.timers.add(id);
   }
 
-  #apply(op, when) {
-    const playing = this.#playing;
-    if (op === PEDAL_ON || op === PEDAL_OFF) {
-      playing.sustain = op === PEDAL_ON;
-      return this.#piano.setSustain(playing.sustain, when);
-    }
-
-    const { char, octave, on } = parseNoteOp(op);
-    const key = op.toLowerCase();
-    if (on) {
-      playing.notes.set(key, { char, octave });
-      this.#piano.noteOn(char, octave, when);
-    } else {
-      playing.notes.delete(key);
-      this.#piano.noteOff(char, octave, when);
-    }
-  }
-
-  #releaseNotes(when) {
-    this.#playing.notes.forEach(({ char, octave }) =>
-      this.#piano.noteOff(char, octave, when)
-    );
-    this.#playing.notes.clear();
-  }
-
   #finish(when) {
-    this.#releaseNotes(when);
-    this.#playing.sustain && this.#piano.setSustain(false, when);
+    this.#playing.notes.forEach(({ char, octave, channel }) =>
+      this.#piano.noteOff(char, octave, { when, channel })
+    );
     this.#playing = null;
   }
 

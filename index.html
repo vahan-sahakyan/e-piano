@@ -44,6 +44,7 @@
         <span class="sustain-toggle">OFF</span>
       </span>
     </button>
+
     <div class="controls">
       <div class="control stepper">
         <button class="octave-down" type="button" aria-label="Octave down">
@@ -55,25 +56,47 @@
         </span>
         <button class="octave-up" type="button" aria-label="Octave up">+</button>
       </div>
-      <button class="control reverb" type="button" aria-pressed="false">
-        REVERB <span class="toggle-value">OFF</span>
+      <button class="control" type="button" data-action="instrument">
+        <span class="hint">I</span> <span class="value">PIANO</span>
       </button>
-      <button class="control metro" type="button" aria-pressed="false">
-        <span class="hint">M</span> METRO <span class="toggle-value">OFF</span>
+      <button class="control" type="button" data-action="chord" aria-pressed="false">
+        <span class="hint">C</span> CHORD <span class="value">OFF</span>
+      </button>
+      <button class="control" type="button" data-action="arp" aria-pressed="false">
+        <span class="hint">R</span> ARP <span class="value">OFF</span>
+      </button>
+      <button class="control" type="button" data-action="reverb" aria-pressed="false">
+        REVERB <span class="value">OFF</span>
+      </button>
+    </div>
+    <div class="controls">
+      <button class="control" type="button" data-action="metro" aria-pressed="false">
+        <span class="hint">M</span> METRO <span class="value">OFF</span>
       </button>
       <div class="control stepper">
         <button class="bpm-down" type="button" aria-label="Slower">-</button>
         <span><span class="bpm-value">100</span> BPM</span>
         <button class="bpm-up" type="button" aria-label="Faster">+</button>
       </div>
+      <button class="control" type="button" data-action="drums" aria-pressed="false">
+        <span class="hint">B</span> DRUMS <span class="value">OFF</span>
+      </button>
+      <button class="control" type="button" data-action="quantize" aria-pressed="false">
+        <span class="hint">Q</span> SNAP <span class="value">OFF</span>
+      </button>
+      <button class="control" type="button" data-action="loop" aria-pressed="false">
+        <span class="hint">L</span> LOOP <span class="value">OFF</span>
+      </button>
     </div>
     <div class="controls">
-      <button class="control loop" type="button" aria-pressed="false">
-        LOOP <span class="toggle-value">OFF</span>
-      </button>
       <button class="control record" type="button">REC</button>
       <button class="control play" type="button" disabled>PLAY</button>
+      <button class="control undo" type="button" disabled>UNDO</button>
+      <button class="control practice" type="button" disabled>PRACTICE</button>
+      <button class="control export" type="button" disabled>EXPORT</button>
       <button class="control share" type="button" disabled>SHARE</button>
+      <button class="control midi" type="button">MIDI <span class="value">OFF</span></button>
     </div>
+    <div class="drum-grid" hidden></div>
   </body>
 </html>
